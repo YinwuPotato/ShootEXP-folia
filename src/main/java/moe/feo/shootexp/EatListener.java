@@ -27,7 +27,7 @@ public class EatListener implements Listener {
         Player player = e.getPlayer();
         Action action = e.getAction();
         ItemStack item = e.getItem();
-        if (item == null) {
+        if (item == null || item.getAmount() <= 0) {
             return;
         }
         if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) {
@@ -64,6 +64,9 @@ public class EatListener implements Listener {
                 default:
                     player.giveExp(exp.getAmount());
             }
+            // 一份奖励只扣一件。先完成扣除，再进行声音与消息操作。
+            item.setAmount(item.getAmount() - 1);
+            e.setCancelled(true);
             player.getWorld().playSound(player.getLocation(), Config.SOUND_EAT.getString(), SoundCategory.PLAYERS, 1, 1);
             String msg = Language.MESSAGES_EAT.getString();
             msg = msg.replace("%PLAYER%", player.getName())
@@ -76,27 +79,16 @@ public class EatListener implements Listener {
             } else {
                 message = parseLegacy(msg.replace("%RECIPIENT%", recipientVal == null ? "" : recipientVal));
             }
-            if (Config.PRIVATE_MESSAGE.getBoolean()) {
-                player.sendMessage(message);
-                Player owner = Bukkit.getPlayer(exp.getOwner());
-                Player recipient = Bukkit.getPlayer(exp.getRecipient());
-                if (owner != null && owner.isOnline()) {
-                    owner.sendMessage(message);
-                }
-                if (recipient != null && recipient.isOnline()) {
-                    recipient.sendMessage(message);
-                }
-            } else {
-                getServer().broadcast(message);
-            }
-            item.setAmount(0);
-            e.setCancelled(true);
+            boolean privateMode = Config.PRIVATE_MESSAGE.getBoolean();
+            Player owner = privateMode ? Bukkit.getPlayerExact(exp.getOwner()) : null;
+            Player recipient = privateMode ? Bukkit.getPlayerExact(exp.getRecipient()) : null;
+            PlayerStatusManager.deliver(message, privateMode, player, owner, recipient);
         }
     }
 
     /** 消息组件化：%RECIPIENT% 是可翻译实体 key 时用 translatable（客户端显示中文） */
     private static Component buildWithEntity(String msg, String key) {
-        String[] parts = msg.split("%RECIPIENT%");
+        String[] parts = msg.split("%RECIPIENT%", -1);
         Component comp = Component.empty();
         for (int i = 0; i < parts.length; i++) {
             comp = comp.append(parseLegacy(parts[i]));
@@ -109,6 +101,6 @@ public class EatListener implements Listener {
 
     private static Component parseLegacy(String text) {
         return net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
-                .legacyAmpersand().deserialize(text == null ? "" : text);
+                .legacySection().deserialize(text == null ? "" : text);
     }
 }

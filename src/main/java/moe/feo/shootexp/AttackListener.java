@@ -26,8 +26,8 @@ public class AttackListener implements Listener {
             // 检查防守者是否是玩家且不允许被攻击
             if (partner instanceof Player) {
                 UUID defenderUuid = ((Player) partner).getUniqueId();
-                if (PlayerStatusManager.hasStatus(defenderUuid)) {
-                    PlayerStatus defenderStatus = PlayerStatusManager.getStatus(defenderUuid);
+                PlayerStatus defenderStatus = PlayerStatusManager.getStatus(defenderUuid);
+                if (defenderStatus != null) {
                     // 先检查保护是否已到期，到期自动恢复禁止
                     defenderStatus.checkAndRestoreProtection();
                     if (!defenderStatus.canBeAttacked()) {

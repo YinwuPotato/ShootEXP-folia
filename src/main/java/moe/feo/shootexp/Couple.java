@@ -95,11 +95,17 @@ public class Couple {
                     return;
                 }
 
-                if (!PlayerStatusManager.hasStatus(attacker.getUniqueId())) {// 如果不存在攻击者的状态数据
-                    PlayerStatusManager.addStatus(attacker.getUniqueId(), new PlayerStatus());// 放一个数据进去
+                if (defender instanceof Player target) {
+                    PlayerStatus targetStatus = PlayerStatusManager.getStatus(target.getUniqueId());
+                    if (targetStatus != null && !targetStatus.canBeAttacked()) {
+                        stopTimer();
+                        CoupleManager.removeCouple(attacker.getUniqueId());
+                        return;
+                    }
                 }
-                if (numOfAttack.get() >= PlayerStatusManager.getStatus(attacker.getUniqueId()).getRequiredAttackTimes()) {// 当攻击次数大于所需次数
-                    int EXPAmount = PlayerStatusManager.getStatus(attacker.getUniqueId()).ejaculation();// 射一次
+                PlayerStatus status = PlayerStatusManager.getOrCreate(attacker.getUniqueId());
+                if (numOfAttack.get() >= status.getRequiredAttackTimes()) {
+                    int EXPAmount = status.ejaculation();
                     boolean isTranslate = false;
                     String msg;
                     String sound;
@@ -142,54 +148,16 @@ public class Couple {
                     // 创建 final 副本用于 lambda 表达式
                     final String finalMsg = msg;
                     final String finalSound = sound;
+                    Component message;
                     if (isTranslate) {
-                        String path = "entity.minecraft." + defender.getType().toString().toLowerCase();
-                        Component component = Util.translateEntityComponent(finalMsg, "%DEFENDER%", path);
-                        if (Config.PRIVATE_MESSAGE.getBoolean()) {
-                            // 私聊模式：在各自实体线程中发送
-                            FoliaScheduler.runAtEntity(attacker, () -> attacker.sendMessage(component));
-                            final Entity capturedDefender = defender;
-                            if (capturedDefender instanceof Player) {
-                                FoliaScheduler.runAtEntity(capturedDefender, () -> ((Player) capturedDefender).sendMessage(component));
-                            }
-                        } else {
-                            // 广播模式：使用全局调度器
-                            FoliaScheduler.runGlobal(ShootEXP.getPlugin(ShootEXP.class), () -> Bukkit.broadcast(component));
-                        }
+                        String path = "entity.minecraft." + defender.getType().name().toLowerCase(java.util.Locale.ROOT);
+                        message = Util.translateEntityComponent(finalMsg, "%DEFENDER%", path);
                     } else {
-                        if (Config.PRIVATE_MESSAGE.getBoolean()) {
-                            // 私聊模式：在各自实体线程中发送
-                            FoliaScheduler.runAtEntity(attacker, () -> attacker.sendMessage(finalMsg));
-                            final Entity capturedDefender = defender;
-                            if (capturedDefender instanceof Player) {
-                                // 检查防守者是否接收消息
-                                UUID defenderUuid = ((Player) capturedDefender).getUniqueId();
-                                if (PlayerStatusManager.hasStatus(defenderUuid)) {
-                                    PlayerStatus defenderStatus = PlayerStatusManager.getStatus(defenderUuid);
-                                    if (defenderStatus.isReceivingMessages()) {
-                                        FoliaScheduler.runAtEntity(capturedDefender, () -> capturedDefender.sendMessage(finalMsg));
-                                    }
-                                } else {
-                                    FoliaScheduler.runAtEntity(capturedDefender, () -> capturedDefender.sendMessage(finalMsg));
-                                }
-                            }
-                        } else {
-                            // 广播模式：向所有在线玩家发送，但尊重每个人的 receiveMessages 设置
-                            for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
-                                UUID playerUuid = onlinePlayer.getUniqueId();
-                                // 检查玩家是否接收消息
-                                boolean shouldReceive = true; // 默认接收
-                                if (PlayerStatusManager.hasStatus(playerUuid)) {
-                                    PlayerStatus playerStatus = PlayerStatusManager.getStatus(playerUuid);
-                                    shouldReceive = playerStatus.isReceivingMessages();
-                                }
-                                if (shouldReceive) {
-                                    // Folia R6: 在玩家所在区域线程发送消息
-                                    FoliaScheduler.runAtEntity(onlinePlayer, () -> onlinePlayer.sendMessage(finalMsg));
-                                }
-                            }
-                        }
+                        message = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+                                .legacySection().deserialize(finalMsg);
                     }
+                    PlayerStatusManager.deliver(message, Config.PRIVATE_MESSAGE.getBoolean(),
+                            attacker, defender instanceof Player player ? player : null);
                     // 在攻击者所在区域线程播放声音
                     FoliaScheduler.runAtEntity(attacker, () -> {
                         attacker.getWorld().playSound(attacker.getLocation(), finalSound, SoundCategory.PLAYERS, 1, 1);

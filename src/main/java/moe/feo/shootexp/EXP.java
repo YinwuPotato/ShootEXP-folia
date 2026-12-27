@@ -77,14 +77,14 @@ public class EXP {
      * @return 物品是否为粘稠的经验
      */
     public static boolean isEXPItem(ItemStack item) {
-        if (item.getType() == Material.BONE_MEAL || item.hasItemMeta()) {
-            ItemMeta meta = item.getItemMeta();
-            assert meta != null;
-            PersistentDataContainer container = meta.getPersistentDataContainer();
-            return container.has(ownerKey, PersistentDataType.STRING) || container.has(recipientKey, PersistentDataType.STRING) ||
-                    container.has(amountKey, PersistentDataType.INTEGER);
-        }
-        return false;
+        if (item == null || item.getType() != Material.BONE_MEAL || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return false;
+        var data = meta.getPersistentDataContainer();
+        return data.has(ownerKey, PersistentDataType.STRING)
+                && data.has(recipientKey, PersistentDataType.STRING)
+                && data.has(amountKey, PersistentDataType.INTEGER)
+                && data.getOrDefault(amountKey, PersistentDataType.INTEGER, 0) > 0;
     }
 
     /**
@@ -117,7 +117,7 @@ public class EXP {
     /** Lore 组件化：%RECIPIENT% 若是可翻译实体 key 用 translatable（客户端显示中文），否则文本；& 颜色解析 */
     private Component buildLoreComponent(String lore) {
         String base = lore.replace("%OWNER%", owner).replace("%AMOUNT%", Integer.toString(amount));
-        String[] parts = base.split("%RECIPIENT%");
+        String[] parts = base.split("%RECIPIENT%", -1);
         Component comp = Component.empty();
         for (int i = 0; i < parts.length; i++) {
             comp = comp.append(parseLegacy(parts[i]));
@@ -136,7 +136,7 @@ public class EXP {
 
     private static Component parseLegacy(String text) {
         return net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
-                .legacyAmpersand().deserialize(text == null ? "" : text);
+                .legacySection().deserialize(text == null ? "" : text);
     }
 
     /**

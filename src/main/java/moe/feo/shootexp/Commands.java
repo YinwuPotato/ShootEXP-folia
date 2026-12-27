@@ -330,10 +330,7 @@ public class Commands implements TabExecutor {
                 UUID uuid = player.getUniqueId();
 
                 // 确保玩家有状态数据
-                if (!PlayerStatusManager.hasStatus(uuid)) {
-                    PlayerStatusManager.addStatus(uuid, new PlayerStatus());
-                }
-                PlayerStatus status = PlayerStatusManager.getStatus(uuid);
+                PlayerStatus status = PlayerStatusManager.getOrCreate(uuid);
 
                 if (args.length != 2) {
                     sender.sendMessage(Language.COMMAND_INVALID.getString());
@@ -356,7 +353,7 @@ public class Commands implements TabExecutor {
                         break;
                     }
                     case "attack": {
-                        boolean current = status.canBeAttacked();
+                        boolean current = status.attackPreference();
                         status.setCanBeAttacked(!current);
                         // 保存玩家数据
                         DataManager.savePlayerData(uuid);

@@ -23,6 +23,19 @@ public class SettingsGUI implements Listener {
     private static final String GUI_TITLE = "§3§lShootEXP 设置";
     private static final int GUI_SIZE = 27; // 3行
 
+    private static final class SettingsHolder implements org.bukkit.inventory.InventoryHolder {
+        private final Inventory inventory = Bukkit.createInventory(this, GUI_SIZE, GUI_TITLE);
+
+        @Override
+        public Inventory getInventory() { return inventory; }
+    }
+
+    @EventHandler
+    public void onDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof SettingsHolder
+                && event.getRawSlots().stream().anyMatch(slot -> slot < GUI_SIZE)) event.setCancelled(true);
+    }
+
     /**
      * 打开设置 GUI
      */
@@ -30,13 +43,10 @@ public class SettingsGUI implements Listener {
         UUID playerUuid = player.getUniqueId();
 
         // 确保玩家有状态数据
-        if (!PlayerStatusManager.hasStatus(playerUuid)) {
-            PlayerStatusManager.addStatus(playerUuid, new PlayerStatus());
-        }
-        PlayerStatus status = PlayerStatusManager.getStatus(playerUuid);
+        PlayerStatus status = PlayerStatusManager.getOrCreate(playerUuid);
 
         // 创建 inventory
-        Inventory inventory = Bukkit.createInventory(null, GUI_SIZE, GUI_TITLE);
+        Inventory inventory = new SettingsHolder().getInventory();
 
         // === 第一层：指令快捷方式（第0行）===
 
@@ -76,7 +86,7 @@ public class SettingsGUI implements Listener {
         inventory.setItem(11, messageToggle);
 
         // 被攻击权限开关
-        boolean canBeAttacked = status.canBeAttacked();
+        boolean canBeAttacked = status.attackPreference();
         Material attackMaterial = canBeAttacked ? Material.LIME_DYE : Material.RED_DYE;
         String attackStatus = canBeAttacked ? "§a允许" : "§c禁止";
         ItemStack attackToggle;
@@ -148,26 +158,28 @@ public class SettingsGUI implements Listener {
      */
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
-        // 检查是否是 ShootEXP GUI
-        if (!event.getView().getTitle().equals(GUI_TITLE)) {
-            return;
-        }
-
-        event.setCancelled(true); // 阻止物品移动
-
-        Player player = (Player) event.getWhoClicked();
-        int slot = event.getSlot();
+        if (!(event.getView().getTopInventory().getHolder() instanceof SettingsHolder holder)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        int slot = event.getRawSlot();
+        if (slot < 0 || slot >= GUI_SIZE) return;
         ItemStack clickedItem = event.getCurrentItem();
 
         if (clickedItem == null || clickedItem.getType() == Material.AIR) {
             return;
         }
 
+        // 关闭或重开界面需离开点击事件，并确保玩家仍在原界面。
+        FoliaScheduler.runAtEntity(player, () -> {
+            if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() == holder) {
+                activate(player, slot);
+            }
+        });
+    }
+
+    private void activate(Player player, int slot) {
         UUID playerUuid = player.getUniqueId();
-        if (!PlayerStatusManager.hasStatus(playerUuid)) {
-            PlayerStatusManager.addStatus(playerUuid, new PlayerStatus());
-        }
-        PlayerStatus status = PlayerStatusManager.getStatus(playerUuid);
+        PlayerStatus status = PlayerStatusManager.getOrCreate(playerUuid);
 
         // === 第一层：指令快捷方式 ===
 
@@ -189,7 +201,6 @@ public class SettingsGUI implements Listener {
         if (slot == 8 && (player.isOp() || player.hasPermission("shootexp.reload"))) {
             player.closeInventory();
             player.performCommand("shootexp reload");
-            player.sendMessage(Language.COMMAND_RELOADED.getString());
             return;
         }
 
@@ -216,7 +227,7 @@ public class SettingsGUI implements Listener {
 
         // 被攻击权限开关 (slot 15)
         if (slot == 15) {
-            boolean current = status.canBeAttacked();
+            boolean current = status.attackPreference();
             status.setCanBeAttacked(!current);
 
             // 保存玩家数据

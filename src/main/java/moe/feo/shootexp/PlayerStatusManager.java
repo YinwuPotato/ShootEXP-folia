@@ -1,5 +1,8 @@
 package moe.feo.shootexp;
 
+import org.bukkit.entity.Player;
+import org.bukkit.Bukkit;
+import net.kyori.adventure.text.Component;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -41,6 +44,29 @@ public class PlayerStatusManager {
     public static PlayerStatus getStatus(UUID uuid) {
         return statusMap.get(uuid);
     }
+    static PlayerStatus getOrCreate(UUID uuid) {
+        return statusMap.computeIfAbsent(uuid, key -> new PlayerStatus());
+    }
+
+    /** 广播与私聊统一按接收者的设置投递，且在同一消息内去重。 */
+    static void deliver(Component message, boolean privateMode, Player... recipients) {
+        if (!privateMode) {
+            Bukkit.getOnlinePlayers().forEach(player -> send(player, message));
+            return;
+        }
+        var seen = new java.util.HashSet<UUID>();
+        for (Player player : recipients) {
+            if (player != null && seen.add(player.getUniqueId())) send(player, message);
+        }
+    }
+
+    private static void send(Player player, Component message) {
+        FoliaScheduler.runAtEntity(player, () -> {
+            PlayerStatus status = getStatus(player.getUniqueId());
+            if (player.isOnline() && (status == null || status.isReceivingMessages())) player.sendMessage(message);
+        });
+    }
+
 
     /**
      * 移除一个玩家状态（玩家退出时调用，防止离线条目永久驻留）
@@ -48,7 +74,8 @@ public class PlayerStatusManager {
      * 玩家的UUID
      */
     public static void remove(UUID uuid) {
-        statusMap.remove(uuid);
+        PlayerStatus removed = statusMap.remove(uuid);
+        if (removed != null) removed.stopRestores();
     }
 
     /**
@@ -63,6 +90,7 @@ public class PlayerStatusManager {
      * 清空所有玩家状态
      */
     public static void clear() {
+        statusMap.values().forEach(PlayerStatus::stopRestores);
         statusMap.clear();
     }
 }

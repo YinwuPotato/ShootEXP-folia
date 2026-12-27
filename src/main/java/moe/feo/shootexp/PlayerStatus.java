@@ -136,11 +136,11 @@ public class PlayerStatus {
         timesOfShoot.incrementAndGet();
         // 使用 compareAndSet 避免竞态条件
         if (isShootTaskRunning.compareAndSet(false, true)) {
-            int period = Config.RESTORE_SHOOT_PERIOD.getInt();
+            int period = Math.max(1, Config.RESTORE_SHOOT_PERIOD.getInt());
             restoreShootTask = FoliaScheduler.runGlobalTimer(ShootEXP.getPlugin(ShootEXP.class), getRestoreShootRunnable(), period, period);
         }
         if (isStockTaskRunning.compareAndSet(false, true)) {
-            int period = Config.RESTORE_STOCK_PERIOD.getInt();
+            int period = Math.max(1, Config.RESTORE_STOCK_PERIOD.getInt());
             restoreStockTask = FoliaScheduler.runGlobalTimer(ShootEXP.getPlugin(ShootEXP.class), getRestoreStockRunnable(), period, period);
         }
         return amount;
@@ -233,7 +233,7 @@ public class PlayerStatus {
      * 设置是否可被攻击
      * @param canBeAttacked 是否可被攻击
      */
-    public void setCanBeAttacked(boolean canBeAttacked) {
+    public synchronized void setCanBeAttacked(boolean canBeAttacked) {
         this.canBeAttacked = canBeAttacked;
         // 手动切换时重置保护失效状态和计数
         this.attackedCount = 0;
@@ -245,6 +245,11 @@ public class PlayerStatus {
      * @return 是否可被攻击
      */
     public boolean canBeAttacked() {
+        return canBeAttacked || isProtectionBroken();
+    }
+
+    /** 永久设置与限时解除保护分离，写入玩家数据时只使用此值。 */
+    public boolean attackPreference() {
         return canBeAttacked;
     }
 
@@ -252,19 +257,18 @@ public class PlayerStatus {
      * 被尝试选中（即使禁止被攻击、攻击被阻止也计数）。
      * 达到阈值后保护临时失效，变为可被攻击。
      */
-    public void onAttemptedAttack() {
-        if (canBeAttacked) return;
+    public synchronized void onAttemptedAttack() {
+        checkAndRestoreProtection();
+        if (canBeAttacked()) return;
         attackedCount++;
         if (attackedCount >= ATTACK_THRESHOLD) {
-            canBeAttacked = true;
             protectionBrokenUntil = System.currentTimeMillis() + PROTECTION_BREAK_MS;
         }
     }
 
     /** 检查保护是否到期，到期自动恢复禁止并重置计数 */
-    public void checkAndRestoreProtection() {
+    public synchronized void checkAndRestoreProtection() {
         if (protectionBrokenUntil > 0 && System.currentTimeMillis() >= protectionBrokenUntil) {
-            canBeAttacked = false;
             attackedCount = 0;
             protectionBrokenUntil = 0;
         }
@@ -275,6 +279,14 @@ public class PlayerStatus {
     }
 
     public boolean isProtectionBroken() {
-        return protectionBrokenUntil > 0;
+        return protectionBrokenUntil > System.currentTimeMillis();
+    }
+
+    public void stopRestores() {
+        FoliaScheduler.cancelTask(restoreShootTask);
+        FoliaScheduler.cancelTask(restoreStockTask);
+        restoreShootTask = restoreStockTask = null;
+        isShootTaskRunning.set(false);
+        isStockTaskRunning.set(false);
     }
 }

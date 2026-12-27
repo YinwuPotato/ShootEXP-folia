@@ -17,30 +17,47 @@ public class DataManager {
     private static final ShootEXP plugin = ShootEXP.getPlugin(ShootEXP.class);
     private static File dataFile;
     private static FileConfiguration dataConfig;
+    private static boolean writable;
+    private static boolean queued;
+    private static final Object fileLock = new Object();
 
     /**
      * 初始化数据管理器
      */
-    public static void init() {
+    public static synchronized void init() {
         dataFile = new File(plugin.getDataFolder(), "playerdata.yml");
-        if (!dataFile.exists()) {
-            try {
-                dataFile.getParentFile().mkdirs();
-                dataFile.createNewFile();
-            } catch (IOException e) {
-                plugin.getLogger().log(Level.SEVERE, "无法创建玩家数据文件", e);
+        dataConfig = new YamlConfiguration();
+        queued = false;
+        writable = false;
+        try {
+            java.nio.file.Files.createDirectories(dataFile.getParentFile().toPath());
+            if (dataFile.exists()) dataConfig.load(dataFile);
+            if (dataConfig.contains("players") && !dataConfig.isConfigurationSection("players")) {
+                plugin.getLogger().severe("playerdata.yml 的 players 格式错误，已暂停写入以保护原文件。");
+                return;
             }
+            writable = true;
+        } catch (IOException | org.bukkit.configuration.InvalidConfigurationException ex) {
+            plugin.getLogger().log(Level.SEVERE, "玩家数据无法读取，已暂停写入以保护原文件", ex);
         }
-        dataConfig = YamlConfiguration.loadConfiguration(dataFile);
     }
 
     /**
      * 保存所有玩家数据
      */
     public static void saveAllData() {
-        for (UUID uuid : PlayerStatusManager.getAllStatuses().keySet()) {
-            savePlayerData(uuid);
+        synchronized (DataManager.class) {
+            if (!writable) return;
+            PlayerStatusManager.getAllStatuses().forEach(DataManager::update);
         }
+        // 停服时一次写入所有玩家，并等待之前的后台保存结束。
+        flush();
+    }
+
+    private static void update(UUID uuid, PlayerStatus status) {
+        String path = "players." + uuid;
+        dataConfig.set(path + ".receiveMessages", status.isReceivingMessages());
+        dataConfig.set(path + ".canBeAttacked", status.attackPreference());
     }
 
     /**
@@ -48,20 +65,36 @@ public class DataManager {
      * @param uuid 玩家UUID
      */
     public static synchronized void savePlayerData(UUID uuid) {
-        if (!PlayerStatusManager.hasStatus(uuid)) {
-            return;
-        }
-
         PlayerStatus status = PlayerStatusManager.getStatus(uuid);
-        String path = "players." + uuid.toString();
+        if (status == null) return;
+        update(uuid, status);
+        if (writable && !queued) {
+            queued = true;
+            plugin.queueDataSave(DataManager::flush);
+        }
+    }
 
-        dataConfig.set(path + ".receiveMessages", status.isReceivingMessages());
-        dataConfig.set(path + ".canBeAttacked", status.canBeAttacked());
-
-        try {
-            dataConfig.save(dataFile);
-        } catch (IOException e) {
-            plugin.getLogger().log(Level.WARNING, "无法保存玩家数据: " + uuid, e);
+    private static void flush() {
+        synchronized (fileLock) {
+            String snapshot;
+            synchronized (DataManager.class) {
+                queued = false;
+                if (!writable) return;
+                snapshot = dataConfig.saveToString();
+            }
+            var target = dataFile.toPath();
+            var temp = target.resolveSibling("playerdata.yml.tmp");
+            try {
+                java.nio.file.Files.writeString(temp, snapshot);
+                try {
+                    java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                    java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException ex) {
+                plugin.getLogger().log(Level.WARNING, "保存玩家数据失败", ex);
+            }
         }
     }
 
@@ -76,11 +109,7 @@ public class DataManager {
             return; // 没有该玩家的数据，使用默认值
         }
 
-        if (!PlayerStatusManager.hasStatus(uuid)) {
-            PlayerStatusManager.addStatus(uuid, new PlayerStatus());
-        }
-
-        PlayerStatus status = PlayerStatusManager.getStatus(uuid);
+        PlayerStatus status = PlayerStatusManager.getOrCreate(uuid);
 
         // 加载消息接收设置
         if (dataConfig.contains(path + ".receiveMessages")) {
@@ -96,8 +125,8 @@ public class DataManager {
     /**
      * 加载所有玩家数据
      */
-    public static void loadAllData() {
-        if (!dataConfig.contains("players")) {
+    public static synchronized void loadAllData() {
+        if (!dataConfig.isConfigurationSection("players")) {
             return; // 没有玩家数据
         }
 

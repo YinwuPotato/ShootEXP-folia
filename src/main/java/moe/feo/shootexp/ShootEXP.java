@@ -18,9 +18,9 @@ public class ShootEXP extends JavaPlugin {
         Language.saveDefault();
         Language.load();
 
-        // 初始化数据管理器并加载玩家数据
+        // 启用时只恢复在线玩家；其余玩家在进入服务器时从内存中的 YAML 恢复。
         DataManager.init();
-        DataManager.loadAllData();
+        for (var player : Bukkit.getOnlinePlayers()) DataManager.loadPlayerData(player.getUniqueId());
 
         getServer().getPluginManager().registerEvents(new AttackListener(), this);
         getServer().getPluginManager().registerEvents(new EatListener(), this);
@@ -30,6 +30,11 @@ public class ShootEXP extends JavaPlugin {
 
         // 玩家退出清理：移除状态条目 + 停止活跃 Couple（防止离线条目/Couple 泄漏）
         getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener() {
+            @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.LOWEST)
+            public void onPlayerJoin(org.bukkit.event.player.PlayerJoinEvent event) {
+                DataManager.loadPlayerData(event.getPlayer().getUniqueId());
+            }
+
             @org.bukkit.event.EventHandler
             public void onPlayerQuit(org.bukkit.event.player.PlayerQuitEvent event) {
                 java.util.UUID uid = event.getPlayer().getUniqueId();
@@ -46,11 +51,14 @@ public class ShootEXP extends JavaPlugin {
         Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, (task) -> {
             for (org.bukkit.entity.Player player : Bukkit.getOnlinePlayers()) {
                 java.util.UUID uid = player.getUniqueId();
-                if (PlayerStatusManager.hasStatus(uid)) {
-                    PlayerStatusManager.getStatus(uid).checkAndRestoreProtection();
-                }
+                PlayerStatus status = PlayerStatusManager.getStatus(uid);
+                if (status != null) status.checkAndRestoreProtection();
             }
         }, 100L, 100L);
+    }
+
+    void queueDataSave(Runnable save) {
+        Bukkit.getAsyncScheduler().runNow(this, task -> save.run());
     }
 
     @Override
