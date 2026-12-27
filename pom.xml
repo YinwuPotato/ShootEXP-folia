@@ -28,9 +28,11 @@
             </resource>
             <resource>
                 <directory>${project.basedir}</directory>
+                <targetPath>META-INF/licenses/${project.artifactId}</targetPath>
                 <includes>
                     <include>LICENSE</include>
-                    <include>README.md</include>
+                    <include>LICENSE-exp4j.txt</include>
+                    <include>THIRD-PARTY.md</include>
                 </includes>
             </resource>
         </resources>
@@ -39,26 +41,9 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-install-plugin</artifactId>
-                <version>2.5.2</version>
-                <executions>
-                    <execution>
-                        <id>Configure</id>
-                        <phase>validate</phase>
-                        <goals><goal>install-file</goal></goals>
-                        <configuration>
-                            <groupId>com.sucy.skill</groupId>
-                            <artifactId>SkillAPI</artifactId>
-                            <version>s1.97</version>
-                            <packaging>jar</packaging>
-                            <file>${project.basedir}/lib/SkillAPI-s1.97.jar</file>
-                            <pomFile>${project.basedir}/lib/SkillAPI-s1.97.pom</pomFile>
-                        </configuration>
-                    </execution>
-                </executions>
+                <configuration>
+                    <fork>true</fork>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

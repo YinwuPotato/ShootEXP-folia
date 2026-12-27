@@ -1,15 +1,12 @@
-#IDEA files
-.idea/
-ShootEXP.iml
-
-# Target folder
-target/
-
-dependency-reduced-pom.xml
-
-# Player data (should not be committed)
-playerdata.yml
-
-### 构建/运行产物（统一补充）###
-*.stackdump
+/target/
+/.idea/
+*.iml
+/.vscode/
+/.classpath
+/.project
+/.settings/
+*.log
 *.jar
+/dependency-reduced-pom.xml
+.DS_Store
+Thumbs.db
